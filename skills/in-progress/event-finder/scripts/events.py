@@ -6,7 +6,7 @@
     events.py links <events.json>           open every link, list the ones that fail
     events.py build <events.json> <outdir>  events.html, events.ics and, with Chrome, events.pdf
     events.py page <events.html>            open the built page and test it (needs Chrome)
-    events.py diff <old.json> <new.json>    added, changed, gone
+    events.py diff <old.json> <new.json>    added, changed, moved, gone
 
 Python 3.9+, standard library only (on Windows also the tzdata package). RECORD.md describes the data file.
 """
@@ -35,6 +35,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 HERE = Path(__file__).resolve().parent
 VERDICTS = {"go": "Go", "talk": "Only to speak", "maybe": "Maybe"}
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+PARTS = ("events", "undated", "skip")
 FILE_KEYS = ("title", "year", "timezone", "checked", "events")
 EVENT_KEYS = ("id", "name", "city", "verdict", "dates", "place", "price", "expect",
               "target", "pro", "con", "action", "source", "checked")
@@ -120,6 +121,17 @@ def check(data: Json, today: dt.date) -> Tuple[List[str], List[str]]:
             warnings.append(f"{name}: last checked {checked}, {(today - checked).days} days ago")
         if not all(isinstance(who, str) and who for who in leads(event)):
             errors.append(f"{name}: lead must be a name or a list of names")
+        settled = event.get("clash_ok") or []
+        if not isinstance(settled, list) or not all(isinstance(key, str) for key in settled):
+            errors.append(f"{name}: clash_ok must be a list of ids")
+    for part in ("undated", "skip"):
+        for entry in data.get(part) or []:
+            if not entry.get("name"):
+                errors.append(f"{part}: an entry has no name")
+            key = entry.get("id")
+            if key and key in seen:
+                errors.append(f"{key}: id is used twice, once in {part}")
+            seen[key] = 0
     for owner in data["events"] + (data.get("undated") or []):
         errors += check_deadline(owner, warnings, today)
     return errors, warnings
@@ -139,6 +151,8 @@ def clashes(records: List[Json], today: dt.date) -> List[str]:
     out: List[str] = []
     for number, one in enumerate(going):
         for other in going[number + 1:]:
+            if other["id"] in (one.get("clash_ok") or []) or one["id"] in (other.get("clash_ok") or []):
+                continue
             mine, theirs = leads(one), leads(other)
             if mine and theirs and not set(mine) & set(theirs):
                 continue
@@ -410,6 +424,24 @@ def probe(path: str) -> Dict[str, Json]:
     return results
 
 
+def shots(path: str, folder: str) -> List[str]:
+    """Pictures of the top of the page, wide and narrow, for whoever cannot open a browser."""
+    binary = chrome()
+    if not binary:
+        raise SystemExit("Chrome was not found (set CHROME to its path)")
+    Path(folder).mkdir(parents=True, exist_ok=True)
+
+    def at(width: int) -> str:
+        picture = Path(folder).resolve() / f"page-{width}.png"
+        picture.unlink(missing_ok=True)
+        run_chrome(binary, "--hide-scrollbars", f"--window-size={width},3000", f"--screenshot={picture}",
+                   Path(path).resolve().as_uri())
+        return str(picture) if picture.exists() else f"NO PICTURE at {width} px"
+
+    with ThreadPoolExecutor(2) as pool:
+        return list(pool.map(at, (1280, 500)))
+
+
 def page_faults(results: Dict[str, Json], expected: int) -> List[str]:
     faults = []
     for width, got in results.items():
@@ -562,11 +594,10 @@ def events_in(blocks: List[str]) -> List[Json]:
             if any(str(k).endswith("Event") for k in kinds) and item.get("startDate"):
                 offers = item.get("offers") or []
                 offers = offers if isinstance(offers, list) else [offers]
-                event = {"name": item.get("name"), "start": item["startDate"], "end": item.get("endDate"),
+                event = {"name": item.get("name"), "status": plain(item.get("eventStatus")),
+                         "start": item["startDate"], "end": item.get("endDate"),
                          "place": place_text(item.get("location")), "url": item.get("url"),
-                         "price": [" ".join(str(o[k]) for k in ("price", "lowPrice", "highPrice", "priceCurrency",
-                                                                "validThrough") if o.get(k) is not None)
-                                   for o in offers if isinstance(o, dict)]}
+                         "price": [offer_text(o) for o in offers if isinstance(o, dict)]}
             elif isinstance(item.get("event"), dict) and item["event"].get("start_at"):
                 inner = item["event"]
                 spot = inner.get("geo_address_info") or {}
@@ -582,7 +613,44 @@ def events_in(blocks: List[str]) -> List[Json]:
                 for name, value in event.items():
                     if value not in (None, "", []):
                         known.setdefault(name, value)
+    for event in found.values():
+        for name in ("start", "end"):
+            if event.get(name):
+                event[name] = clock(str(event[name]), event.get("timezone"))
     return list(found.values())
+
+
+def plain(value: Any) -> str:
+    """The last word of a schema.org address. The two that say all is normal say nothing."""
+    word = str(value or "").rstrip("/").split("/")[-1]
+    return "" if word in ("EventScheduled", "InStock") else word
+
+
+def offer_text(offer: Json) -> str:
+    """One price with its terms named, such as "5 EUR, sale ends 2031-02-01, SoldOut"."""
+    low, high = offer.get("price", offer.get("lowPrice")), offer.get("highPrice")
+    price = f"{low} to {high}" if high not in (None, low) else low
+    parts = [" ".join(str(p) for p in (offer.get("name"), price, offer.get("priceCurrency")) if p not in (None, ""))]
+    for words, keys in (("sale starts", ("availabilityStarts", "validFrom")),
+                        ("sale ends", ("availabilityEnds", "validThrough", "priceValidUntil"))):
+        when = next((offer[key] for key in keys if offer.get(key)), None)
+        if when:
+            parts.append(f"{words} {when}")
+    return ", ".join(filter(None, parts + [plain(offer.get("availability"))]))
+
+
+def clock(value: str, zone: Optional[str]) -> str:
+    """A UTC time as local time when the page names its zone, and marked as UTC when it does not."""
+    try:
+        when = dt.datetime.fromisoformat(re.sub(r"\.\d+", "", value).replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if when.tzinfo is None or when.utcoffset():
+        return value
+    try:
+        return when.astimezone(ZoneInfo(zone)).isoformat() if zone else f"{value} (UTC, not local time)"
+    except (ZoneInfoNotFoundError, ValueError):
+        return f"{value} (UTC, not local time)"
 
 
 def instant(value: Any) -> str:
@@ -607,14 +675,29 @@ def place_text(value: Any) -> str:
 
 
 def around(text: str, pattern: str, width: int = 260, most: int = 8) -> List[str]:
-    """The parts of a text around each match, without overlaps."""
+    """The parts of a text around each match, without overlaps, as lines to print."""
     out: List[str] = []
     last = -width
     for match in re.finditer(pattern, text, re.I):
-        if match.start() - last >= width and len(out) < most:
+        if match.start() - last >= width:
             last = match.start()
-            out.append(text[max(0, last - 100):last + width])
-    return out
+            out.append(f"found: {text[max(0, last - 100):last + width]}")
+    if len(out) > most:
+        return out[:most] + [f"found: {len(out) - most} more, use a narrower --find"]
+    return out or [f"found: nothing for {pattern!r}"]
+
+
+OFF = re.compile(r"\b(cancell?ed|postponed|sold out|abgesagt|verschoben|ausgebucht|ausverkauft)\b", re.I)
+
+
+def notices(parser: Page, raw: str) -> List[str]:
+    """What a reader of the output could miss about the page itself."""
+    text = parser.text()
+    if len(text) < 80 and "<script" in raw.lower():
+        return ["look: almost no text. The page is probably built by JavaScript: open it in a browser, "
+                "or use another source"]
+    word = OFF.search(f"{parser.title} {text[:300]}")
+    return [f"look: the page says {word.group(0)!r} near its top"] if word else []
 
 
 def page_links(found: List[List[str]], base: str) -> List[str]:
@@ -640,13 +723,17 @@ def read(target: str, chars: int, find: Optional[str] = None, links_only: bool =
     parser.feed(text)
     lines = [f"## {final}", f"title: {' '.join(parser.title.split())}"]
     lines += ["event: " + json.dumps(event, ensure_ascii=False) for event in events_in(parser.data)]
+    lines += notices(parser, text)
     found = page_links(parser.links, final)
     if links_only:
         lines += [f"link: {link}" for link in found if not find or re.search(find, link, re.I)] or ["link: none"]
     elif find:
-        lines += [f"found: {part}" for part in around(parser.text(), find)] or [f"found: nothing for {find!r}"]
+        lines += around(parser.text(), find)
     else:
-        lines.append("text: " + parser.text()[:chars])
+        whole = parser.text()
+        lines.append("text: " + whole[:chars])
+        if len(whole) > chars:
+            lines.append(f"cut: {chars} of {len(whole)} characters shown, more with --chars or --find")
         lines.append(f"links: {len(found)}, listed with --links")
     return "\n".join(lines) + "\n"
 
@@ -654,36 +741,43 @@ def read(target: str, chars: int, find: Optional[str] = None, links_only: bool =
 # diff
 
 
+def entries(data: Json) -> Dict[str, Tuple[str, Json]]:
+    """Every entry of the file with the part it is in, by id. The name stands in where there is no id."""
+    return {entry.get("id") or entry["name"]: (part, entry)
+            for part in PARTS for entry in data.get(part) or []}
+
+
 def diff(old: Json, new: Json) -> Dict[str, List[str]]:
-    before = {e["id"]: e for e in old["events"]}
-    after = {e["id"]: e for e in new["events"]}
-    out: Dict[str, List[str]] = {"added": [], "changed": [], "gone": []}
-    for key, event in after.items():
-        if key not in before:
-            out["added"].append(f"{key}: {event['name']}, {event['dates'][0]}, {event['city']}, "
-                                f"{event['price']} [{event['verdict']}]")
+    before, after = entries(old), entries(new)
+    names = {entry["name"]: key for key, (_, entry) in before.items() if key not in after}
+    out: Dict[str, List[str]] = {"added": [], "changed": [], "moved": [], "gone": []}
+    found = set()
+    for key, (part, entry) in after.items():
+        known = key if key in before else names.get(entry["name"])
+        if known is None:
+            out["added"].append(f"{label(part, key)}: {gist(entry)}")
             continue
-        for field in sorted(set(event) | set(before[key])):
-            was, now = before[key].get(field), event.get(field)
-            if field != "checked" and was != now:
-                out["changed"].append(f"{key}: {field}: {brief(was)} -> {brief(now)}")
-    for key, event in before.items():
-        if key not in after:
-            out["gone"].append(f"{key}: {event['name']}, {event['dates'][0]}")
-    for part in ("undated", "skip"):
-        # Few of these have an id, so the name stands in for it.
-        was_there = {e.get("id") or e["name"]: e for e in old.get(part) or []}
-        is_there = {e.get("id") or e["name"]: e for e in new.get(part) or []}
-        for key, entry in is_there.items():
-            if key not in was_there:
-                out["added"].append(f"{part}: {entry['name']}: {brief(entry.get('text'))}")
-                continue
-            for field in sorted(set(entry) | set(was_there[key])):
-                if was_there[key].get(field) != entry.get(field):
-                    out["changed"].append(f"{part}: {key}: {field}: {brief(was_there[key].get(field))}"
-                                          f" -> {brief(entry.get(field))}")
-        out["gone"] += [f"{part}: {entry['name']}" for key, entry in was_there.items() if key not in is_there]
+        found.add(known)
+        was_part, was = before[known]
+        if was_part != part:
+            out["moved"].append(f"{key}: {was_part} -> {part}: {gist(entry)}")
+            continue
+        for field in sorted(set(entry) | set(was)):
+            if field != "checked" and was.get(field) != entry.get(field):
+                out["changed"].append(f"{label(part, key)}: {field}: {brief(was.get(field))}"
+                                      f" -> {brief(entry.get(field))}")
+    out["gone"] = [f"{label(part, key)}: {gist(entry)}" for key, (part, entry) in before.items() if key not in found]
     return out
+
+
+def label(part: str, key: str) -> str:
+    return key if part == "events" else f"{part}: {key}"
+
+
+def gist(entry: Json) -> str:
+    if entry.get("dates"):
+        return f"{entry['name']}, {entry['dates'][0]}, {entry['city']}, {entry['price']} [{entry['verdict']}]"
+    return brief(entry.get("text") or entry["name"])
 
 
 def brief(value: Any) -> str:
@@ -710,6 +804,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     one.add_argument("--no-pdf", action="store_true")
     one = sub.add_parser("page")
     one.add_argument("html")
+    one.add_argument("--shots", metavar="FOLDER", help="also save pictures of the page there")
     one = sub.add_parser("diff")
     one.add_argument("old")
     one.add_argument("new")
@@ -737,6 +832,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"{width}: {got['cards']} cards, {got['days']} marked days, filters {got['filters']}")
         for fault in faults:
             print("FAULT " + fault)
+        for picture in shots(args.html, args.shots) if args.shots else []:
+            print(picture)
         return 1 if faults else 0
 
     if args.command == "check":
