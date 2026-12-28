@@ -97,9 +97,9 @@ const band=(title,items)=>`<section class="band now"><h2>${esc(title)}</h2><ol>$
 $('bands').innerHTML=(due.length?band('Next deadlines',due.slice(0,6).map(e=>({title:short(e.deadline.date)+': '+(e.short||e.name),text:e.deadline.text}))):'')+(DATA.sections||[]).map(s=>band(s.title,s.items)).join('');
 
 const calendar=e=>{const day=s=>s.replace(/-/g,''),last=e.span?e.dates.at(-1):e.dates[0],[y,m,d]=parts(last);let when;
-if(e.start&&!e.span)when=`${day(e.dates[0])}T${e.start.replace(':','')}00/${day(e.dates[0])}T${(e.end||(e.start<'21:00'?'23:00':'23:59')).replace(':','')}00`;
+if(e.start&&!e.span)when=`${day(e.dates[0])}T${e.start.replace(':','')}00/${day(e.dates[0])}T${(e.end||e.start).replace(':','')}00`;
 else when=day(e.dates[0])+'/'+day(new Date(Date.UTC(y,m-1,d+1)).toISOString().slice(0,10));
-return 'https://calendar.google.com/calendar/render?action=TEMPLATE&ctz='+encodeURIComponent(DATA.timezone)+'&text='+encodeURIComponent(e.name)+'&dates='+when+'&location='+encodeURIComponent([e.place,e.address].filter(Boolean).join(', '))+'&details='+encodeURIComponent(link(e))};
+return 'https://calendar.google.com/calendar/render?action=TEMPLATE&ctz='+encodeURIComponent(DATA.timezone)+'&text='+encodeURIComponent(e.name)+'&dates='+when+'&location='+encodeURIComponent([e.place,e.address].filter(Boolean).join(', '))+'&details='+encodeURIComponent((e.start&&!e.end?'End time not published. ':'')+link(e))};
 const dayText=e=>{const a=parts(e.dates[0]),z=parts(e.dates.at(-1));return !e.span||e.dates.length<2?short(e.dates[0]):a[1]===z[1]?`${a[2]} to ${short(e.dates.at(-1))}`:`${short(e.dates[0])} to ${short(e.dates.at(-1))}`};
 const hours=e=>e.start?`, ${e.start}${e.end?' to '+e.end:''}`:e.span?'':', time to come';
 $('list').innerHTML=E.map(e=>{const later=!e.span&&e.dates.length>1?'Then '+e.dates.slice(1).map(short).join(', ')+'.':'';

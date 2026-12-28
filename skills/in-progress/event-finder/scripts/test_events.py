@@ -112,6 +112,15 @@ class Calendar(unittest.TestCase):
         self.assertIn("DTSTART:20310305T180000Z", lines)
         self.assertIn("DTSTART:20310402T170000Z", lines)
 
+    def test_an_end_nobody_published_is_not_invented(self):
+        lines = self.lines()
+        self.assertFalse(any(line.startswith("DTEND:") for line in lines))
+        self.assertTrue(any("End time not published" in line for line in lines))
+        self.event["end"] = "21:00"
+        lines = self.lines()
+        self.assertIn("DTEND:20310205T200000Z", lines)
+        self.assertFalse(any("End time not published" in line for line in lines))
+
     def test_a_span_is_one_entry_that_ends_the_day_after(self):
         self.event.update(dates=["2031-02-05", "2031-02-06"], span=True)
         lines = self.lines()
@@ -166,6 +175,24 @@ class Build(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("nothing was built", out)
         self.assertFalse((self.dir / "out").exists())
+
+    def test_an_old_pdf_does_not_pass_for_a_new_one(self):
+        old = self.dir / "events.pdf"
+
+        def stops_early(*flags):
+            target = next(f for f in flags if f.startswith("--print-to-pdf="))
+            Path(target.split("=", 1)[1]).write_bytes(b"%PDF-1.4 half")
+            return ""
+        for chrome_run in (mock.Mock(return_value=""), mock.Mock(side_effect=stops_early),
+                           mock.Mock(side_effect=events.subprocess.TimeoutExpired("chrome", 60))):
+            old.write_bytes(b"old")
+            with mock.patch.object(events, "chrome", return_value="chrome"), \
+                    mock.patch.object(events, "run_chrome", chrome_run):
+                made = events.build(self.data, str(self.dir), True)
+            self.assertIn("NO PDF", made[-1])
+            self.assertIn("from an earlier build", made[-1])
+            self.assertEqual(old.read_bytes(), b"old")
+            self.assertFalse((self.dir / "events.pdf.new").exists())
 
     @unittest.skipUnless(events.chrome(), "needs Chrome")
     def test_the_built_page_works_in_a_browser(self):

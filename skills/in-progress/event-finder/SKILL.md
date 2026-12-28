@@ -62,9 +62,11 @@ Done when: every candidate is a record with a `source` you read and today's `che
 
 Give each record a verdict: `go`, `talk` (worth it only on stage) or `maybe`. Write `target`, `pro`, `con` and `action` for this user's purpose. The `con` is the honest reason to stay home, and the `action` starts with a verb and fits in one evening's work.
 
+An `action` that reaches people who do not know the user goes through a door they opened: a call for talks, the sign-up page, a fair's appointment tool, or a talk in the room. Advertising by email to strangers needs their consent first in some countries, Germany among them, also between companies.
+
 When several people go, set `lead` on every record, so each person can filter for their own list. Two people in one room is a cost: put them together only where that pays.
 
-Done when: every `go` names somebody to meet and one thing to do, and nobody has more `go` events in a month than the notes allow.
+Done when: every `go` names somebody to meet and one thing to do, no person has two `go` events at the same time in any of their calendars, and nobody has more `go` events in a month than the notes allow.
 
 ### 4. Build and test
 

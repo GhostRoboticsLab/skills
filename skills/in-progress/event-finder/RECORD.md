@@ -35,7 +35,7 @@
 | `short` | | Label in the planner, about ten characters. `page` tells you when it is cut off |
 | `weekday` | | `Mon` to `Sun`, only when the page prints one. `check` compares it with the date |
 | `span` | | `true` when `dates` is one event over several days. Without it, each date is its own evening |
-| `start`, `end` | | `HH:MM`, local time |
+| `start`, `end` | | `HH:MM`, local time. Without an `end`, the calendar entry says it is not published |
 | `address`, `price_note`, `note` | | Details. `price_note` holds the terms, and where a price came from if not from `source` |
 | `lead` | | Who goes. The page gets a filter when there are two or more |
 | `deadline` | | `{"date", "text"}`. Shown at the top of the page and added to the calendar |
