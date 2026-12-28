@@ -1,0 +1,3 @@
+interface:
+  display_name: "Event Finder"
+  short_description: "Events worth going to in a city, as a calendar"

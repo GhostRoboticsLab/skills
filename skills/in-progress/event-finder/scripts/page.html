@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="{{lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#0a0a0b,#f5f5f3);--soft:light-dark(#5c5c61,#a9a9ae);--line:light-dark(#d8d8d3,#333336);--panel:light-dark(#f1f1ee,#1a1a1b);--lime:#c8fb59}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;overflow-wrap:break-word}
+.band{padding:clamp(24px,3.4vw,52px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1,h2,h3,p,dl,dd,ul{margin:0}h1,h2,h3{line-height:1.08;letter-spacing:-.025em;text-wrap:balance}
+h1{font-size:clamp(32px,4.6vw,50px);font-weight:800}h2{font-size:clamp(26px,3vw,36px);font-weight:800}h3{font-size:clamp(21px,2vw,25px);font-weight:700}
+a{color:inherit;text-underline-offset:3px}a:focus-visible,button:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+
+.top{background:var(--lime);color:#0a0a0b}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:12px 40px;align-items:end;margin-bottom:22px}
+.head p{font-size:17px;max-width:60ch}
+.plan{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:auto repeat(31,19px);grid-auto-flow:column;column-gap:5px;background:#fff;padding:12px;font-size:13px;line-height:19px}
+.plan b{font-size:15px;padding-bottom:5px}
+.plan i,.plan a{font-style:normal;border-top:1px solid #e2e2dd;color:#6c6c71;white-space:nowrap;overflow:hidden;padding-left:3px;text-decoration:none}
+.plan i.we{background:#efefeb}.plan i.no{border:0}
+.plan a{font-weight:700;border-color:transparent}.plan a span{margin-left:5px;font-weight:500;letter-spacing:-.01em}
+.plan a.go{background:#0a0a0b;color:var(--lime)}.plan a.talk{background:var(--lime);color:#0a0a0b}.plan a.maybe{background:#fff;color:#0a0a0b;box-shadow:inset 0 0 0 1.5px #0a0a0b}
+.plan a.off{opacity:.13}
+.keys{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.keys+.keys{margin-top:8px}
+button{font:500 16px/1 Inter,-apple-system,"Segoe UI",sans-serif;min-height:44px;padding:0 16px;border:1.5px solid #0a0a0b;background:transparent;color:#0a0a0b;border-radius:22px;cursor:pointer;display:flex;align-items:center;gap:9px}
+button[aria-pressed=true]{background:#0a0a0b;color:#fff}
+button u{width:16px;height:16px;display:block;border:1.5px solid #0a0a0b}u.go{background:#0a0a0b}u.talk{background:var(--lime)}u.maybe{background:#fff}
+button[aria-pressed=true] u{border-color:#fff}
+
+.now{background:#0a0a0b;color:#f5f5f3}
+.now ol{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.now strong{display:block;font-size:clamp(22px,2.2vw,28px);line-height:1.1;letter-spacing:-.02em;color:var(--lime);margin-bottom:8px}
+.now+.now{border-top:1px solid #333336}
+
+.ev{display:grid;grid-template-columns:150px minmax(0,1.05fr) minmax(0,1fr);gap:14px 36px;padding:28px 0;border-top:2px solid var(--ink)}
+.ev[hidden]{display:none}
+.day{font-size:34px;font-weight:800;line-height:1;letter-spacing:-.04em}.day+p{color:var(--soft);margin-top:7px}
+.tag{display:inline-block;margin-top:12px;padding:3px 10px;font-weight:700;font-size:14px;background:var(--lime);color:#0a0a0b}
+.tag.maybe{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.lead{font-weight:700;margin-top:8px}
+.addr{color:var(--soft);margin:5px 0 12px}.more{margin-top:10px;color:var(--soft)}
+.cost{font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin-top:16px}.cost+p{color:var(--soft);font-size:15px;margin-top:4px}
+dl{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px 14px;align-content:start}dt{font-weight:700}
+.do{background:var(--panel);padding:12px 14px;margin-top:14px}.do b{display:block}.do p+p{margin-top:6px}
+.links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:10px;align-items:center}.links a{padding:8px 0;font-weight:500}.links span{color:var(--soft);font-size:15px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 56px}
+.rows{margin-top:16px;padding:0;list-style:none}.rows li{border-top:1px solid var(--line);padding:13px 0}.rows b{display:block}
+.foot{color:var(--soft);font-size:15px}.foot p{max-width:80ch;margin-top:8px}
+
+@media(max-width:1040px){.plan a span{display:none}.plan{grid-template-rows:auto repeat(31,17px);line-height:17px;column-gap:3px}.ev{grid-template-columns:120px minmax(0,1fr)}.ev>div:last-child{grid-column:2}}
+@media(max-width:640px){.head,.two,.now ol{grid-template-columns:minmax(0,1fr)}.now ol{gap:20px}.ev{grid-template-columns:minmax(0,1fr)}.ev>div:last-child{grid-column:1}.plan{padding:8px 5px;column-gap:2px}.plan b{font-size:13px;letter-spacing:-.04em}.plan i,.plan a{padding:0;text-align:center}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{@page{size:A4 landscape;margin:0}
+*{print-color-adjust:exact;-webkit-print-color-adjust:exact}body{font-size:12.5px}.band{padding:9mm 12mm}
+.keys{margin-top:9px}.keys button{min-height:26px;font-size:12px}.keys+.keys{margin-top:5px}.top{break-after:page}
+.plan{grid-template-rows:auto repeat(31,14.6px);line-height:14.4px;font-size:10.5px}.plan a span{display:inline;margin-left:3px}
+.head{margin-bottom:10px;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.head p{font-size:14px}h1{font-size:32px}h2{font-size:24px}h3{font-size:18px}
+.ev{grid-template-columns:105px minmax(0,1.05fr) minmax(0,1fr);gap:8px 26px;padding:13px 0;break-inside:avoid}.ev>div:last-child{grid-column:auto}
+.day{font-size:26px}.cost{font-size:18px;margin-top:8px}.cost+p,.foot,.links span{font-size:12px}.do{padding:8px 10px;margin-top:9px}.links a[data-cal]{display:none}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}.now ol{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 26px}.now strong{font-size:18px;margin-bottom:4px}.now,.rows li{break-inside:avoid}}
+</style></head><body>
+<header class="band top">
+<div class="head"><h1 id="title"></h1><p id="intro"></p></div>
+<nav class="plan" id="plan" aria-label="Year planner"></nav>
+<div class="keys" id="verdicts" role="group" aria-label="Filter by verdict"></div>
+<div class="keys" id="leads" role="group" aria-label="Filter by who goes"></div>
+</header>
+<div id="bands"></div>
+<main class="band" id="list"></main>
+<section class="band" id="rest"></section>
+<footer class="band foot" id="foot"></footer>
+<script>
+const DATA=/*DATA*/null;
+{
+const E=DATA.events,W=DATA.verdicts,Y=DATA.year;
+const M='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '),D='Sun Mon Tue Wed Thu Fri Sat'.split(' '),rank={go:0,talk:1,maybe:2};
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const parts=s=>s.split('-').map(Number),short=s=>{const[,m,d]=parts(s);return d+' '+M[m-1]},weekday=s=>{const[y,m,d]=parts(s);return D[new Date(y,m-1,d).getDay()]};
+const web=s=>/^https?:\/\//.test(s||'')?s:'',link=e=>web(e.link)||web(e.source);
+
+$('title').textContent=DATA.title;
+$('intro').textContent=(DATA.intro?DATA.intro+' ':'')+'Last checked on '+short(DATA.checked)+' '+parts(DATA.checked)[0]+'.';
+
+// Year planner: twelve columns of days. A day with events shows the strongest verdict.
+const by={};E.forEach(e=>e.dates.forEach(d=>(by[d]??=[]).push(e)));
+let h='';
+for(let m=1;m<=12;m++){h+=`<b>${M[m-1]}</b>`;
+for(let d=1;d<=31;d++){const t=new Date(Y,m-1,d);if(t.getMonth()!==m-1){h+='<i class="no"></i>';continue}
+const key=`${Y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`,v=(by[key]||[]).sort((a,b)=>rank[a.verdict]-rank[b.verdict]);
+h+=v.length?`<a class="${v[0].verdict}" href="#${esc(v[0].id)}" data-ids="${esc(v.map(e=>e.id).join(' '))}" aria-label="${d} ${M[m-1]}: ${esc(v.map(e=>e.name).join(', '))}">${d}<span>${esc(v[0].short||v[0].name)}${v.length>1?' +'+(v.length-1):''}</span></a>`:`<i${t.getDay()%6?'':' class="we"'}>${d}</i>`}}
+$('plan').innerHTML=h;
+
+// Black bands: the next deadlines, then the sections written in the data.
+const due=[...E,...(DATA.undated||[])].filter(e=>e.deadline&&e.deadline.date>=DATA.checked).sort((a,b)=>a.deadline.date<b.deadline.date?-1:1);
+const band=(title,items)=>`<section class="band now"><h2>${esc(title)}</h2><ol>${items.map(i=>`<li><strong>${esc(i.title)}</strong>${esc(i.text)}</li>`).join('')}</ol></section>`;
+$('bands').innerHTML=(due.length?band('Next deadlines',due.slice(0,6).map(e=>({title:short(e.deadline.date)+': '+(e.short||e.name),text:e.deadline.text}))):'')+(DATA.sections||[]).map(s=>band(s.title,s.items)).join('');
+
+const calendar=e=>{const day=s=>s.replace(/-/g,''),last=e.span?e.dates.at(-1):e.dates[0],[y,m,d]=parts(last);let when;
+if(e.start&&!e.span)when=`${day(e.dates[0])}T${e.start.replace(':','')}00/${day(e.dates[0])}T${(e.end||(e.start<'21:00'?'23:00':'23:59')).replace(':','')}00`;
+else when=day(e.dates[0])+'/'+day(new Date(Date.UTC(y,m-1,d+1)).toISOString().slice(0,10));
+return 'https://calendar.google.com/calendar/render?action=TEMPLATE&ctz='+encodeURIComponent(DATA.timezone)+'&text='+encodeURIComponent(e.name)+'&dates='+when+'&location='+encodeURIComponent([e.place,e.address].filter(Boolean).join(', '))+'&details='+encodeURIComponent(link(e))};
+const dayText=e=>{const a=parts(e.dates[0]),z=parts(e.dates.at(-1));return !e.span||e.dates.length<2?short(e.dates[0]):a[1]===z[1]?`${a[2]} to ${short(e.dates.at(-1))}`:`${short(e.dates[0])} to ${short(e.dates.at(-1))}`};
+const hours=e=>e.start?`, ${e.start}${e.end?' to '+e.end:''}`:e.span?'':', time to come';
+$('list').innerHTML=E.map(e=>{const later=!e.span&&e.dates.length>1?'Then '+e.dates.slice(1).map(short).join(', ')+'.':'';
+return `<article class="ev" id="${esc(e.id)}" data-verdict="${esc(e.verdict)}" data-lead="${esc(e.lead)}"><div><div class="day">${dayText(e)}</div><p>${weekday(e.dates[0])}${e.span&&e.dates.length>1?' to '+weekday(e.dates.at(-1)):''}${hours(e)}</p><span class="tag ${esc(e.verdict)}">${esc(W[e.verdict])}</span>${e.lead?`<p class="lead">${esc(e.lead)}</p>`:''}</div>
+<div><h3>${esc(e.name)}</h3><p class="addr">${esc(e.place)}${e.address?'<br>'+esc(e.address):''}</p><p>${esc(e.expect)}</p>${later||e.note?`<p class="more">${esc([later,e.note].filter(Boolean).join(' '))}</p>`:''}<p class="cost">${esc(e.price)}</p><p>${esc(e.price_note)}</p></div>
+<div><dl><dt>Target</dt><dd>${esc(e.target)}</dd><dt>Pro</dt><dd>${esc(e.pro)}</dd><dt>Con</dt><dd>${esc(e.con)}</dd></dl><div class="do"><p><b>What to do</b>${esc(e.action)}</p>${e.deadline?`<p><b>By ${short(e.deadline.date)}</b>${esc(e.deadline.text)}</p>`:''}</div><div class="links"><a href="${esc(link(e))}">Event page</a><a data-cal href="${esc(calendar(e))}">Add to Google Calendar</a><span>Checked ${short(e.checked)}</span></div></div></article>`}).join('');
+
+const rows=(title,items)=>items&&items.length?`<div><h2>${title}</h2><ul class="rows">${items.map(i=>`<li><b>${esc(i.name)}</b>${esc(i.text)}${link(i)?` <a href="${esc(link(i))}">Page</a>`:''}</li>`).join('')}</ul></div>`:'';
+$('rest').innerHTML=`<div class="two">${rows('No date yet',DATA.undated)}${rows('Skip these',DATA.skip)}</div>`;
+$('rest').hidden=!(DATA.undated||[]).length&&!(DATA.skip||[]).length;
+$('foot').innerHTML=(DATA.footer||[]).map(t=>`<p>${esc(t)}</p>`).join('')+'<p>Verdicts, targets, pros and cons are our judgement. Dates, places and prices come from the pages linked here, on the day each was checked. Look at the event page before you travel.</p>';
+
+// Two filters that work together: verdict, and who goes.
+const pick={verdict:'',lead:''},leads=[...new Set(E.map(e=>e.lead).filter(Boolean))];
+const button=(kind,value,label,n)=>`<button data-kind="${kind}" data-value="${esc(value)}"${value?'':' data-all'} aria-pressed="${!value}">${kind==='verdict'&&value?`<u class="${value}"></u>`:''}${esc(label)} ${n}</button>`;
+$('verdicts').innerHTML=button('verdict','','All',E.length)+Object.keys(W).filter(v=>E.some(e=>e.verdict===v)).map(v=>button('verdict',v,W[v],E.filter(e=>e.verdict===v).length)).join('');
+$('leads').innerHTML=leads.length>1?button('lead','','Everyone',E.length)+leads.map(l=>button('lead',l,l,E.filter(e=>e.lead===l).length)).join(''):'';
+const show=()=>{const on=new Set();
+document.querySelectorAll('.ev').forEach(a=>{a.hidden=!!(pick.verdict&&a.dataset.verdict!==pick.verdict||pick.lead&&a.dataset.lead!==pick.lead);if(!a.hidden)on.add(a.id)});
+document.querySelectorAll('.plan a').forEach(a=>a.classList.toggle('off',!a.dataset.ids.split(' ').some(i=>on.has(i))));
+document.querySelectorAll('.keys button').forEach(b=>b.setAttribute('aria-pressed',pick[b.dataset.kind]===b.dataset.value))};
+document.querySelectorAll('.keys').forEach(k=>k.addEventListener('click',x=>{const b=x.target.closest('button');if(b){pick[b.dataset.kind]=b.dataset.value;show()}}));
+// A day opens its first event the filters still show. When they hide all of them, the filters reset.
+$('plan').addEventListener('click',x=>{const a=x.target.closest('a');if(!a)return;const id=a.dataset.ids.split(' ').find(i=>!$(i).hidden);
+if(id)a.hash=id;else{pick.verdict=pick.lead='';show()}});
+}</script></body></html>
