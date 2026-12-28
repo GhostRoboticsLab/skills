@@ -77,6 +77,7 @@ const E=DATA.events,W=DATA.verdicts,Y=DATA.year;
 const M='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '),D='Sun Mon Tue Wed Thu Fri Sat'.split(' '),rank={go:0,talk:1,maybe:2};
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const parts=s=>s.split('-').map(Number),short=s=>{const[,m,d]=parts(s);return d+' '+M[m-1]},weekday=s=>{const[y,m,d]=parts(s);return D[new Date(y,m-1,d).getDay()]};
+const people=e=>[e.lead||[]].flat();
 const web=s=>/^https?:\/\//.test(s||'')?s:'',link=e=>web(e.link)||web(e.source);
 
 $('title').textContent=DATA.title;
@@ -103,7 +104,7 @@ return 'https://calendar.google.com/calendar/render?action=TEMPLATE&ctz='+encode
 const dayText=e=>{const a=parts(e.dates[0]),z=parts(e.dates.at(-1));return !e.span||e.dates.length<2?short(e.dates[0]):a[1]===z[1]?`${a[2]} to ${short(e.dates.at(-1))}`:`${short(e.dates[0])} to ${short(e.dates.at(-1))}`};
 const hours=e=>e.start?`, ${e.start}${e.end?' to '+e.end:''}`:e.span?'':', time to come';
 $('list').innerHTML=E.map(e=>{const later=!e.span&&e.dates.length>1?'Then '+e.dates.slice(1).map(short).join(', ')+'.':'';
-return `<article class="ev" id="${esc(e.id)}" data-verdict="${esc(e.verdict)}" data-lead="${esc(e.lead)}"><div><div class="day">${dayText(e)}</div><p>${weekday(e.dates[0])}${e.span&&e.dates.length>1?' to '+weekday(e.dates.at(-1)):''}${hours(e)}</p><span class="tag ${esc(e.verdict)}">${esc(W[e.verdict])}</span>${e.lead?`<p class="lead">${esc(e.lead)}</p>`:''}</div>
+return `<article class="ev" id="${esc(e.id)}"><div><div class="day">${dayText(e)}</div><p>${weekday(e.dates[0])}${e.span&&e.dates.length>1?' to '+weekday(e.dates.at(-1)):''}${hours(e)}</p><span class="tag ${esc(e.verdict)}">${esc(W[e.verdict])}</span>${people(e).length?`<p class="lead">${esc(people(e).join(' and '))}</p>`:''}</div>
 <div><h3>${esc(e.name)}</h3><p class="addr">${esc(e.place)}${e.address?'<br>'+esc(e.address):''}</p><p>${esc(e.expect)}</p>${later||e.note?`<p class="more">${esc([later,e.note].filter(Boolean).join(' '))}</p>`:''}<p class="cost">${esc(e.price)}</p><p>${esc(e.price_note)}</p></div>
 <div><dl><dt>Target</dt><dd>${esc(e.target)}</dd><dt>Pro</dt><dd>${esc(e.pro)}</dd><dt>Con</dt><dd>${esc(e.con)}</dd></dl><div class="do"><p><b>What to do</b>${esc(e.action)}</p>${e.deadline?`<p><b>By ${short(e.deadline.date)}</b>${esc(e.deadline.text)}</p>`:''}</div><div class="links"><a href="${esc(link(e))}">Event page</a><a data-cal href="${esc(calendar(e))}">Add to Google Calendar</a><span>Checked ${short(e.checked)}</span></div></div></article>`}).join('');
 
@@ -112,13 +113,13 @@ $('rest').innerHTML=`<div class="two">${rows('No date yet',DATA.undated)}${rows(
 $('rest').hidden=!(DATA.undated||[]).length&&!(DATA.skip||[]).length;
 $('foot').innerHTML=(DATA.footer||[]).map(t=>`<p>${esc(t)}</p>`).join('')+'<p>Verdicts, targets, pros and cons are our judgement. Dates, places and prices come from the pages linked here, on the day each was checked. Look at the event page before you travel.</p>';
 
-// Two filters that work together: verdict, and who goes.
-const pick={verdict:'',lead:''},leads=[...new Set(E.map(e=>e.lead).filter(Boolean))];
+// Two filters that work together: verdict, and who goes. An event for two people is on both their lists.
+const pick={verdict:'',lead:''},leads=[...new Set(E.flatMap(people))];
 const button=(kind,value,label,n)=>`<button data-kind="${kind}" data-value="${esc(value)}"${value?'':' data-all'} aria-pressed="${!value}">${kind==='verdict'&&value?`<u class="${value}"></u>`:''}${esc(label)} ${n}</button>`;
 $('verdicts').innerHTML=button('verdict','','All',E.length)+Object.keys(W).filter(v=>E.some(e=>e.verdict===v)).map(v=>button('verdict',v,W[v],E.filter(e=>e.verdict===v).length)).join('');
-$('leads').innerHTML=leads.length>1?button('lead','','Everyone',E.length)+leads.map(l=>button('lead',l,l,E.filter(e=>e.lead===l).length)).join(''):'';
-const show=()=>{const on=new Set();
-document.querySelectorAll('.ev').forEach(a=>{a.hidden=!!(pick.verdict&&a.dataset.verdict!==pick.verdict||pick.lead&&a.dataset.lead!==pick.lead);if(!a.hidden)on.add(a.id)});
+$('leads').innerHTML=leads.length>1?button('lead','','Everyone',E.length)+leads.map(l=>button('lead',l,l,E.filter(e=>people(e).includes(l)).length)).join(''):'';
+const show=()=>{const on=new Set(E.filter(e=>(!pick.verdict||e.verdict===pick.verdict)&&(!pick.lead||people(e).includes(pick.lead))).map(e=>e.id));
+document.querySelectorAll('.ev').forEach(a=>{a.hidden=!on.has(a.id)});
 document.querySelectorAll('.plan a').forEach(a=>a.classList.toggle('off',!a.dataset.ids.split(' ').some(i=>on.has(i))));
 document.querySelectorAll('.keys button').forEach(b=>b.setAttribute('aria-pressed',pick[b.dataset.kind]===b.dataset.value))};
 document.querySelectorAll('.keys').forEach(k=>k.addEventListener('click',x=>{const b=x.target.closest('button');if(b){pick[b.dataset.kind]=b.dataset.value;show()}}));

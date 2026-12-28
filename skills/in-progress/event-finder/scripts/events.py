@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Read event pages, and check, build and compare an events.json calendar.
 
-    events.py read <url-or-file> ...        what a page says about its event
-    events.py check <events.json>           every rule in RECORD.md, plus clashes
+    events.py read <url-or-file> ...        what a page says about its event, or its links
+    events.py check <events.json> ...       every rule in RECORD.md, plus clashes, also between files
     events.py links <events.json>           open every link, list the ones that fail
     events.py build <events.json> <outdir>  events.html, events.ics and, with Chrome, events.pdf
     events.py page <events.html>            open the built page and test it (needs Chrome)
@@ -93,7 +93,6 @@ def check(data: Json, today: dt.date) -> Tuple[List[str], List[str]]:
         errors.append("file: \"checked\" must be YYYY-MM-DD")
     year = data.get("year")
     seen: Dict[str, int] = {}
-    by_day: Dict[str, List[str]] = {}
     for number, event in enumerate(data["events"], 1):
         name = str(event.get("id") or f"event {number}")
         for key in EVENT_KEYS:
@@ -119,15 +118,44 @@ def check(data: Json, today: dt.date) -> Tuple[List[str], List[str]]:
         dates = [d for d in map(day, event.get("dates") or []) if d]
         if checked and dates and max(dates) >= today and (today - checked).days > STALE_DAYS:
             warnings.append(f"{name}: last checked {checked}, {(today - checked).days} days ago")
-        if event.get("verdict") == "go":
-            for one in all_days(event):
-                by_day.setdefault(one.isoformat(), []).append(name + (f" ({event['lead']})" if event.get("lead") else ""))
+        if not all(isinstance(who, str) and who for who in leads(event)):
+            errors.append(f"{name}: lead must be a name or a list of names")
     for owner in data["events"] + (data.get("undated") or []):
         errors += check_deadline(owner, warnings, today)
-    for when, names in sorted(by_day.items()):
-        if len(names) > 1 and when >= today.isoformat():
-            warnings.append(f"{when}: {len(names)} Go events on one day: {', '.join(names)}")
     return errors, warnings
+
+
+def leads(event: Json) -> List[Any]:
+    """Who goes: lead holds one name or a list of names."""
+    lead = event.get("lead")
+    if lead in (None, ""):
+        return []
+    return lead if isinstance(lead, list) else [lead]
+
+
+def clashes(records: List[Json], today: dt.date) -> List[str]:
+    """Pairs of Go events that one person cannot both go to. An event without a lead is for everyone."""
+    going = [e for e in records if e.get("verdict") == "go"]
+    out: List[str] = []
+    for number, one in enumerate(going):
+        for other in going[number + 1:]:
+            mine, theirs = leads(one), leads(other)
+            if mine and theirs and not set(mine) & set(theirs):
+                continue
+            (start, end), (other_start, other_end) = hours(one), hours(other)
+            shared = sorted(d for d in set(all_days(one)) & set(all_days(other)) if d >= today)
+            if shared and start < other_end and other_start < end:
+                who = [name for name in mine or theirs if name in (theirs or mine)]
+                out.append(f"{shared[0]}: {one['id']} and {other['id']} are both Go at the same time"
+                           + (f" for {' and '.join(who)}" if who else ""))
+    return sorted(out)
+
+
+def hours(event: Json) -> Tuple[str, str]:
+    """When an event can take up a person's day. What is not published counts as the whole of it."""
+    if event.get("span"):
+        return "00:00", "24:00"
+    return event.get("start") or "00:00", event.get("end") or "24:00"
 
 
 def check_dates(name: str, event: Json, year: Any) -> List[str]:
@@ -462,6 +490,8 @@ class Page(HTMLParser):
         self.body: List[str] = []
         self.data: List[str] = []
         self.title = ""
+        self.links: List[List[str]] = []
+        self._link: Optional[List[str]] = None
         self._stack: List[str] = []
         self._menus = 0
         self._json = False
@@ -474,6 +504,9 @@ class Page(HTMLParser):
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         if tag in self.MENU:
             self._menus += 1
+        if tag == "a" and dict(attrs).get("href"):
+            self._link = [str(dict(attrs)["href"]), str(dict(attrs).get("aria-label") or "")]
+            self.links.append(self._link)
         if tag in self.SKIP or tag == "title":
             self._stack.append(tag)
             kind = dict(attrs)
@@ -484,6 +517,8 @@ class Page(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag in self.MENU:
             self._menus = max(0, self._menus - 1)
+        if tag == "a":
+            self._link = None
         if self._stack and self._stack[-1] == tag:
             self._stack.pop()
             self._json = False
@@ -495,6 +530,8 @@ class Page(HTMLParser):
             self.title += text
         elif not self._stack and text.strip():
             self.words.append(text.strip())
+            if self._link:
+                self._link[1] = f"{self._link[1]} {text.strip()}".strip()
             if not self._menus:
                 self.body.append(text.strip())
 
@@ -580,7 +617,17 @@ def around(text: str, pattern: str, width: int = 260, most: int = 8) -> List[str
     return out
 
 
-def read(target: str, chars: int, find: Optional[str] = None) -> str:
+def page_links(found: List[List[str]], base: str) -> List[str]:
+    """Each web address a page links to, once, with its text. Menus count: "next page" is often in one."""
+    out: Dict[str, str] = {}
+    for href, text in found:
+        address = urllib.parse.urldefrag(urllib.parse.urljoin(base, href.strip())).url
+        if address.startswith(("https://", "http://")) and not out.get(address):
+            out[address] = " ".join(text.split())
+    return [f"{text[:100] or '(no text)'} -> {address}" for address, text in out.items()]
+
+
+def read(target: str, chars: int, find: Optional[str] = None, links_only: bool = False) -> str:
     if re.match(r"https?://", target):
         status, final, text = fetch(target)
         if blocked(status, text):
@@ -593,10 +640,14 @@ def read(target: str, chars: int, find: Optional[str] = None) -> str:
     parser.feed(text)
     lines = [f"## {final}", f"title: {' '.join(parser.title.split())}"]
     lines += ["event: " + json.dumps(event, ensure_ascii=False) for event in events_in(parser.data)]
-    if find:
+    found = page_links(parser.links, final)
+    if links_only:
+        lines += [f"link: {link}" for link in found if not find or re.search(find, link, re.I)] or ["link: none"]
+    elif find:
         lines += [f"found: {part}" for part in around(parser.text(), find)] or [f"found: nothing for {find!r}"]
     else:
         lines.append("text: " + parser.text()[:chars])
+        lines.append(f"links: {len(found)}, listed with --links")
     return "\n".join(lines) + "\n"
 
 
@@ -619,6 +670,19 @@ def diff(old: Json, new: Json) -> Dict[str, List[str]]:
     for key, event in before.items():
         if key not in after:
             out["gone"].append(f"{key}: {event['name']}, {event['dates'][0]}")
+    for part in ("undated", "skip"):
+        # Few of these have an id, so the name stands in for it.
+        was_there = {e.get("id") or e["name"]: e for e in old.get(part) or []}
+        is_there = {e.get("id") or e["name"]: e for e in new.get(part) or []}
+        for key, entry in is_there.items():
+            if key not in was_there:
+                out["added"].append(f"{part}: {entry['name']}: {brief(entry.get('text'))}")
+                continue
+            for field in sorted(set(entry) | set(was_there[key])):
+                if was_there[key].get(field) != entry.get(field):
+                    out["changed"].append(f"{part}: {key}: {field}: {brief(was_there[key].get(field))}"
+                                          f" -> {brief(entry.get(field))}")
+        out["gone"] += [f"{part}: {entry['name']}" for key, entry in was_there.items() if key not in is_there]
     return out
 
 
@@ -637,8 +701,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     one.add_argument("targets", nargs="+")
     one.add_argument("--chars", type=int, default=1500, help="how much page text to print")
     one.add_argument("--find", metavar="REGEX", help="print only the text around each match")
-    for name in ("check", "links"):
-        sub.add_parser(name).add_argument("data")
+    one.add_argument("--links", action="store_true", help="print the page's links; --find then picks among them")
+    sub.add_parser("check").add_argument("data", nargs="+")
+    sub.add_parser("links").add_argument("data")
     one = sub.add_parser("build")
     one.add_argument("data")
     one.add_argument("outdir")
@@ -654,7 +719,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.command == "read":
         with ThreadPoolExecutor(12) as pool:
-            for text in pool.map(lambda target: read(target, args.chars, args.find), args.targets):
+            for text in pool.map(lambda target: read(target, args.chars, args.find, args.links), args.targets):
                 print(text)
         return 0
     if args.command == "diff":
@@ -674,6 +739,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("FAULT " + fault)
         return 1 if faults else 0
 
+    if args.command == "check":
+        return report([load(path) for path in args.data], args.data)
+
     data = load(args.data)
     if args.command == "links":
         rows = links(data)
@@ -684,18 +752,34 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"{len(rows)} links, {broken} broken, {sum(s == 'by hand' for s, _ in rows)} to open by hand")
         return 1 if broken else 0
 
-    errors, warnings = check(data, dt.date.today())
-    for line in errors:
-        print("ERROR " + line)
-    for line in warnings:
-        print("look  " + line)
-    if errors:
-        print(f"{len(errors)} errors: nothing was built" if args.command == "build" else f"{len(errors)} errors")
+    if report([data], [args.data]):
+        print("nothing was built")
         return 1
-    if args.command == "build":
-        for line in build(data, args.outdir, not args.no_pdf):
-            print(line)
-    print(f"{len(data['events'])} events, {len(warnings)} to look at")
+    for line in build(data, args.outdir, not args.no_pdf):
+        print(line)
+    return 0
+
+
+def report(files: List[Json], names: List[str]) -> int:
+    """Print what check found in each file, and the clashes in and between them."""
+    today = dt.date.today()
+    failed = looks = 0
+    for name, data in zip(names, files):
+        errors, warnings = check(data, today)
+        where = f"{name}: " if len(files) > 1 else ""
+        for line in errors:
+            print(f"ERROR {where}{line}")
+        for line in warnings:
+            print(f"look  {where}{line}")
+        failed += len(errors)
+        looks += len(warnings)
+    if failed:
+        print(f"{failed} errors")
+        return 1
+    both = clashes([event for data in files for event in data["events"]], today)
+    for line in both:
+        print("look  " + line)
+    print(f"{sum(len(data['events']) for data in files)} events, {looks + len(both)} to look at")
     return 0
 
 
