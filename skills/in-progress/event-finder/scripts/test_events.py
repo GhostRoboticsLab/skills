@@ -86,16 +86,39 @@ class Check(unittest.TestCase):
         self.event["link"] = "javascript:alert(1)"
         self.assertIn("link must be a web address", self.errors())
 
-    def test_old_checks_passed_deadlines_and_clashes_need_a_look(self):
-        other = copy.deepcopy(self.event)
-        other.update(id="other", lead="Kim")
-        self.data["events"].append(other)
+    def test_a_lead_is_a_name_or_names(self):
+        self.event["lead"] = ["Ada", "Kim"]
+        self.assertEqual(self.errors(), "")
+        self.event["lead"] = ["Ada", 3]
+        self.assertIn("lead must be a name or a list of names", self.errors())
+
+    def test_old_checks_and_passed_deadlines_need_a_look(self):
         self.event["checked"] = "2030-11-01"
         self.event["deadline"]["date"] = "2031-01-01"
         text = self.warnings()
         self.assertIn("founders-night: last checked 2030-11-01, 62 days ago", text)
         self.assertIn("deadline 2031-01-01 has passed", text)
-        self.assertIn("2 Go events on one day: founders-night, other (Kim)", text)
+
+
+class Clashes(unittest.TestCase):
+    def clash(self, one, other):
+        first, second = (dict(example()["events"][0], id=key, **more) for key, more in (("a", one), ("b", other)))
+        return events.clashes([first, second], TODAY)
+
+    def test_only_a_person_who_goes_to_both_has_a_clash(self):
+        self.assertEqual(self.clash({"lead": "Ada"}, {"lead": "Kim"}), [])
+        self.assertEqual(self.clash({"lead": "Ada"}, {"lead": ["Ada", "Kim"]}),
+                         ["2031-02-05: a and b are both Go at the same time for Ada"])
+        self.assertEqual(self.clash({"lead": "Ada"}, {}), ["2031-02-05: a and b are both Go at the same time for Ada"])
+        self.assertEqual(self.clash({}, {}), ["2031-02-05: a and b are both Go at the same time"])
+
+    def test_hours_that_do_not_meet_are_no_clash(self):
+        self.assertEqual(self.clash({}, {"start": "09:00", "end": "13:00"}), [])
+        self.assertEqual(len(self.clash({}, {"start": "09:00", "end": None})), 1)
+
+    def test_past_days_and_other_verdicts_do_not_count(self):
+        self.assertEqual(self.clash({}, {"verdict": "maybe"}), [])
+        self.assertEqual(self.clash({"dates": ["2031-01-01"]}, {"dates": ["2031-01-01"]}), [])
 
 
 class Calendar(unittest.TestCase):
@@ -169,6 +192,18 @@ class Build(unittest.TestCase):
         self.assertEqual(page.count("</script>"), 1)
         self.assertNotIn("{{", page)
 
+    def test_check_finds_a_clash_between_two_files(self):
+        self.data["events"][0]["dates"] = ["2099-02-04"]
+        del self.data["events"][0]["weekday"], self.data["events"][0]["deadline"]
+        self.data["year"] = 2099
+        first = self.write("one.json")
+        self.data["events"][0].update(id="other", checked=dt.date.today().isoformat())
+        second = self.write("two.json")
+        code, out = run_main("check", first, second)
+        self.assertEqual(code, 0, out)
+        self.assertIn("founders-night and other are both Go at the same time", out)
+        self.assertIn("2 events", out)
+
     def test_nothing_is_built_from_data_with_errors(self):
         self.data["events"][0]["verdict"] = "yes"
         code, out = run_main("build", self.write(), str(self.dir / "out"))
@@ -197,7 +232,7 @@ class Build(unittest.TestCase):
     @unittest.skipUnless(events.chrome(), "needs Chrome")
     def test_the_built_page_works_in_a_browser(self):
         maybe = copy.deepcopy(self.data["events"][0])
-        maybe.update(id="fair", name="Trade fair", short="An endless label", verdict="maybe", lead="Kim",
+        maybe.update(id="fair", name="Trade fair", short="An endless label", verdict="maybe", lead=["Kim", "Ada"],
                      dates=["2031-05-06", "2031-05-07"], span=True, weekday="Tue")
         self.data["events"][0]["lead"] = "Ada"
         self.data["events"].append(maybe)
@@ -205,7 +240,7 @@ class Build(unittest.TestCase):
         self.assertEqual(code, 0)
         code, out = run_main("page", str(self.dir / "events.html"))
         self.assertIn("1280 px: 2 cards, 4 marked days, filters {'All 2': 2, 'Go 1': 1, 'Maybe 1': 1, "
-                      "'Everyone 2': 2, 'Ada 1': 1, 'Kim 1': 1}", out)
+                      "'Everyone 2': 2, 'Ada 2': 2, 'Kim 1': 1}", out)
         self.assertEqual(code, 1)
         faults = {line for line in out.splitlines() if line.startswith("FAULT")}
         self.assertEqual(len(faults), 1)
@@ -240,6 +275,19 @@ class Read(unittest.TestCase):
         self.assertIn("Tickets cost 12 euros.", out)
         self.assertLess(len(out), 600)
         self.assertIn("found: nothing", self.read("<p>word</p>", find="tickets"))
+
+    def test_links_come_with_their_text_and_full_address(self):
+        body = ('<nav><a href="/list?page=2">Next page</a></nav><a href="#top">Top</a><a href="mailto:a@example.org">'
+                'Mail</a><a href="night"><b>Sign</b> up</a><a href="/e/night"></a>')
+        out = self.read(body, links_only=True)
+        self.assertIn("link: Next page -> https://example.org/list?page=2", out)
+        self.assertIn("link: Sign up -> https://example.org/night", out)
+        self.assertIn("link: (no text) -> https://example.org/e/night", out)
+        self.assertNotIn("mailto", out)
+        only = self.read(body, links_only=True, find="page")
+        self.assertIn("Next page", only)
+        self.assertNotIn("Sign up", only)
+        self.assertIn("links: 4, listed with --links", self.read(body))
 
     def test_a_page_that_asks_for_a_person_is_left_alone(self):
         self.assertIn("BLOCKED", self.read("", status=403))
@@ -276,6 +324,16 @@ class Diff(unittest.TestCase):
         self.assertEqual(result["changed"], ["founders-night: price: Free -> €5"])
         self.assertIn("added: New fair", result["added"][0])
         self.assertIn("gone: Old fair", result["gone"][0])
+
+    def test_events_without_a_date_and_ruled_out_ones_are_compared_too(self):
+        old, new = example(), example()
+        old["undated"] = [{"name": "Fair", "text": "Last held in May."}, {"name": "Forum", "text": "Soon."}]
+        new["undated"] = [{"name": "Fair", "text": "Date comes in June."}]
+        new["skip"] = [{"name": "Forum", "text": "Too expensive."}]
+        self.assertEqual(events.diff(old, new), {
+            "added": ["skip: Forum: Too expensive."],
+            "changed": ["undated: Fair: text: Last held in May. -> Date comes in June."],
+            "gone": ["undated: Forum"]})
 
 
 if __name__ == "__main__":

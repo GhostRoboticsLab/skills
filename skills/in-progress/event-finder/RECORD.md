@@ -37,7 +37,7 @@
 | `span` | | `true` when `dates` is one event over several days. Without it, each date is its own evening |
 | `start`, `end` | | `HH:MM`, local time. Without an `end`, the calendar entry says it is not published |
 | `address`, `price_note`, `note` | | Details. `price_note` holds the terms, and where a price came from if not from `source` |
-| `lead` | | Who goes. The page gets a filter when there are two or more |
+| `lead` | | Who goes: a name, or a list of names when several go together. The page filters by person when there are two or more, and `check` looks for clashes per person |
 | `deadline` | | `{"date", "text"}`. Shown at the top of the page and added to the calendar |
 | `link` | | The page to open, if it is not `source` |
 
