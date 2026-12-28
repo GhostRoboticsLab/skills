@@ -82,6 +82,10 @@ class Check(unittest.TestCase):
         self.data["events"].append(copy.deepcopy(self.event))
         self.assertIn("used twice", self.errors())
 
+    def test_an_id_belongs_to_one_part_of_the_file(self):
+        self.data["skip"] = [{"id": "founders-night", "name": "Founders' Night", "text": "Cancelled."}]
+        self.assertIn("used twice, once in skip", self.errors())
+
     def test_a_link_must_be_a_web_address(self):
         self.event["link"] = "javascript:alert(1)"
         self.assertIn("link must be a web address", self.errors())
@@ -115,6 +119,11 @@ class Clashes(unittest.TestCase):
     def test_hours_that_do_not_meet_are_no_clash(self):
         self.assertEqual(self.clash({}, {"start": "09:00", "end": "13:00"}), [])
         self.assertEqual(len(self.clash({}, {"start": "09:00", "end": None})), 1)
+
+    def test_a_settled_clash_stays_quiet(self):
+        self.assertEqual(self.clash({"clash_ok": ["b"]}, {}), [])
+        self.assertEqual(self.clash({}, {"clash_ok": ["a"]}), [])
+        self.assertEqual(len(self.clash({"clash_ok": ["c"]}, {})), 1)
 
     def test_past_days_and_other_verdicts_do_not_count(self):
         self.assertEqual(self.clash({}, {"verdict": "maybe"}), [])
@@ -245,6 +254,9 @@ class Build(unittest.TestCase):
         faults = {line for line in out.splitlines() if line.startswith("FAULT")}
         self.assertEqual(len(faults), 1)
         self.assertIn("'An endless label' is cut off", faults.pop())
+        _, out = run_main("page", "--shots", str(self.dir / "shots"), str(self.dir / "events.html"))
+        self.assertNotIn("NO PICTURE", out)
+        self.assertEqual({p.name for p in (self.dir / "shots").iterdir()}, {"page-1280.png", "page-500.png"})
 
 
 class Read(unittest.TestCase):
@@ -260,6 +272,8 @@ class Read(unittest.TestCase):
                         f'{json.dumps(block)}</script><p>{"Doors open at seven. " * 15}</p>')
         self.assertIn('"place": "The Old Mill, Mill Lane 1"', out)
         self.assertIn('"price": ["5 EUR"]', out)
+        self.assertNotIn("look:", out)
+        self.assertNotIn("cut:", out)
         self.assertIn("Doors open at seven.", out)
         self.assertNotIn("Menu words", out)
 
@@ -269,6 +283,29 @@ class Read(unittest.TestCase):
         found = events.events_in(blocks)
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["guests"], 9)
+
+    def test_a_cancelled_event_and_the_terms_of_a_price_are_named(self):
+        block = {"@type": "Event", "name": "Camp", "startDate": "2031-02-05",
+                 "eventStatus": "https://schema.org/EventCancelled",
+                 "offers": [{"lowPrice": 5, "highPrice": 9, "priceCurrency": "EUR",
+                             "availabilityEnds": "2031-02-01", "availability": "http://schema.org/SoldOut"}]}
+        out = self.read(f'<script type="application/ld+json">{json.dumps(block)}</script><p>Cancelled</p><p>Camp</p>'
+                        f'<p>{"Bring a laptop. " * 20}</p>')
+        self.assertIn('"status": "EventCancelled"', out)
+        self.assertIn("5 to 9 EUR, sale ends 2031-02-01, SoldOut", out)
+        self.assertIn("look: the page says 'Cancelled' near its top", out)
+
+    def test_utc_becomes_local_time_or_is_marked(self):
+        self.assertEqual(events.clock("2031-01-13T17:00:00.000Z", "Europe/Berlin"), "2031-01-13T18:00:00+01:00")
+        self.assertEqual(events.clock("2031-01-13T17:00Z", None), "2031-01-13T17:00Z (UTC, not local time)")
+        for local in ("2031-01-13T18:00:00+01:00", "2031-01-13T18:00", "2031-01-13"):
+            self.assertEqual(events.clock(local, None), local)
+
+    def test_an_empty_page_and_a_cut_text_say_so(self):
+        self.assertIn("probably built by JavaScript", self.read("<div id=app></div><script src=a.js></script>"))
+        self.assertIn("cut: 1500 of 2499 characters shown", self.read("<p>" + "word " * 500 + "</p>"))
+        many = self.read("<p>" + ("ticket " + "word " * 60) * 12 + "</p>", find="ticket")
+        self.assertIn("found: 4 more", many)
 
     def test_find_prints_only_the_text_around_a_match(self):
         out = self.read("<p>" + "word " * 200 + "Tickets cost 12 euros. " + "word " * 200 + "</p>", find="tickets")
@@ -322,6 +359,7 @@ class Diff(unittest.TestCase):
         new["events"][0].update(price="€5", checked="2031-01-20")
         result = events.diff(old, new)
         self.assertEqual(result["changed"], ["founders-night: price: Free -> €5"])
+        self.assertEqual(result["moved"], [])
         self.assertIn("added: New fair", result["added"][0])
         self.assertIn("gone: Old fair", result["gone"][0])
 
@@ -331,9 +369,22 @@ class Diff(unittest.TestCase):
         new["undated"] = [{"name": "Fair", "text": "Date comes in June."}]
         new["skip"] = [{"name": "Forum", "text": "Too expensive."}]
         self.assertEqual(events.diff(old, new), {
-            "added": ["skip: Forum: Too expensive."],
+            "added": [],
             "changed": ["undated: Fair: text: Last held in May. -> Date comes in June."],
-            "gone": ["undated: Forum"]})
+            "moved": ["Forum: undated -> skip: Too expensive."],
+            "gone": []})
+
+    def test_an_entry_that_gets_a_date_or_is_ruled_out_has_moved(self):
+        old, new = example(), example()
+        night = old["events"][0]
+        old["undated"] = [{"id": "fair", "name": "Fair", "text": "Soon."}, {"name": "Forum", "text": "Soon."}]
+        new["events"] = [dict(night, id="fair", name="Fair 2031"), dict(night, id="forum", name="Forum")]
+        new["skip"] = [{"id": "founders-night", "name": "Founders' Night", "text": "Cancelled."}]
+        result = events.diff(old, new)
+        self.assertEqual((result["added"], result["gone"]), ([], []))
+        self.assertEqual([line.split(": ")[:2] for line in result["moved"]],
+                         [["fair", "undated -> events"], ["forum", "undated -> events"],
+                          ["founders-night", "events -> skip"]])
 
 
 if __name__ == "__main__":
