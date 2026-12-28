@@ -218,13 +218,13 @@ def ics(data: Json) -> bytes:
     def whole(date: str, plus: int = 0) -> str:
         return (dt.date.fromisoformat(date) + dt.timedelta(plus)).strftime("%Y%m%d")
 
-    def add(uid: str, checked: str, begin: str, end: str, title: str, place: str,
+    def add(uid: str, checked: str, begin: str, end: Optional[str], title: str, place: str,
             text: str, link: str) -> None:
         # The stamp and the sequence come from the day the record was checked. The same data
         # builds the same file, and a calendar app sees a later check as the newer version.
         sequence = (dt.date.fromisoformat(checked) - dt.date(2020, 1, 1)).days
         lines.extend(["BEGIN:VEVENT", f"UID:{uid}@{domain}", f"DTSTAMP:{whole(checked)}T120000Z",
-                      f"SEQUENCE:{sequence}", begin, end, "SUMMARY:" + ics_text(title)])
+                      f"SEQUENCE:{sequence}", begin, *([end] if end else []), "SUMMARY:" + ics_text(title)])
         if place:
             lines.append("LOCATION:" + ics_text(place))
         lines.append("DESCRIPTION:" + ics_text(text))
@@ -238,12 +238,13 @@ def ics(data: Json) -> bytes:
         facts = [VERDICTS[event["verdict"]],
                  "Price: " + ". ".join(filter(None, [event["price"], event.get("price_note")])),
                  "Meet: " + event["target"], "Do: " + event["action"], event.get("note") or "",
+                 "End time not published" if event.get("start") and not event.get("end") else "",
                  event.get("link") or event["source"], "Checked: " + event["checked"]]
         for date in dates[:1] if one_entry else dates:
             if event.get("start") and not event.get("span"):
-                start = event["start"]
-                end = event.get("end") or ("23:00" if start < "21:00" else "23:59")
-                begin, finish = "DTSTART:" + moment(date, start), "DTEND:" + moment(date, end)
+                # Without a published end the entry has none: calendars show it as a moment.
+                begin = "DTSTART:" + moment(date, event["start"])
+                finish = "DTEND:" + moment(date, event["end"]) if event.get("end") else None
             else:
                 last = dates[-1] if event.get("span") else date
                 begin = "DTSTART;VALUE=DATE:" + whole(date)
@@ -315,15 +316,34 @@ def build(data: Json, outdir: str, want_pdf: bool) -> List[str]:
     page_file.write_text(page(data), encoding="utf-8")
     ics_file.write_bytes(ics(data))
     made = [str(page_file), str(ics_file)]
-    binary = chrome() if want_pdf else None
-    if binary:
-        run_chrome(binary, "--no-pdf-header-footer", f"--print-to-pdf={pdf_file.resolve()}",
-                   page_file.resolve().as_uri())
-        if pdf_file.exists():
-            made.append(str(pdf_file))
-    elif want_pdf:
-        made.append("no PDF: Chrome was not found (set CHROME to its path)")
+    if want_pdf:
+        why = print_pdf(page_file, pdf_file)
+        old = f". {pdf_file} is from an earlier build" if why and pdf_file.exists() else ""
+        made.append(f"NO PDF: {why}{old}" if why else str(pdf_file))
     return made
+
+
+def print_pdf(page_file: Path, pdf_file: Path) -> str:
+    """Print the page to pdf_file. Returns why it could not, or an empty string.
+
+    Chrome writes to a new name first, so a file left by an earlier build never passes for this one.
+    """
+    binary = chrome()
+    if not binary:
+        return "Chrome was not found (set CHROME to its path)"
+    fresh = pdf_file.with_name(pdf_file.name + ".new")
+    fresh.unlink(missing_ok=True)
+    try:
+        run_chrome(binary, "--no-pdf-header-footer", f"--print-to-pdf={fresh.resolve()}",
+                   page_file.resolve().as_uri())
+        if not fresh.exists() or not fresh.read_bytes().rstrip().endswith(b"%%EOF"):
+            return "Chrome did not finish it"
+        os.replace(fresh, pdf_file)
+        return ""
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"Chrome failed ({type(error).__name__})"
+    finally:
+        fresh.unlink(missing_ok=True)
 
 
 # page: test the built file in a real browser
