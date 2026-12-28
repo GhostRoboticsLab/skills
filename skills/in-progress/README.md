@@ -8,4 +8,4 @@ To install one (not yet run by us):
 npx skills@latest add GhostRoboticsLab/skills --skill=<name>
 ```
 
-None yet.
+- **[event-finder](./event-finder/SKILL.md)**: Finds the events worth going to around a city and builds a calendar page, PDF and .ics file from them.
